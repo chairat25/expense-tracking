@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { Noto_Sans_Thai } from "next/font/google";
 import "./globals.css";
 import PwaInstallPrompt from "@/components/PwaInstallPrompt";
 import PullToRefresh from "@/components/PullToRefresh";
+import NavigationProgress from "@/components/NavigationProgress";
 
 const notoThai = Noto_Sans_Thai({
   variable: "--font-thai",
@@ -43,6 +45,9 @@ export default function RootLayout({
         style={{ fontFamily: "var(--font-thai), system-ui, sans-serif" }}
         suppressHydrationWarning
       >
+        <Suspense fallback={null}>
+          <NavigationProgress />
+        </Suspense>
         {children}
         <PwaInstallPrompt />
         <PullToRefresh />

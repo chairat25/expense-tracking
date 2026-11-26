@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import {
@@ -8,6 +9,7 @@ import {
   Coins,
   ArrowRight,
   ShieldCheck,
+  Loader2,
 } from "lucide-react";
 
 export interface WorkspaceCardItem {
@@ -51,6 +53,8 @@ export const WORKSPACE_CARDS: WorkspaceCardItem[] = [
 ];
 
 export default function LandingHubView() {
+  const [navigatingId, setNavigatingId] = useState<string | null>(null);
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 antialiased selection:bg-emerald-500/30">
       {/* Top Header */}
@@ -86,27 +90,39 @@ export default function LandingHubView() {
         <div className="flex flex-col items-center space-y-3 pt-2">
           {WORKSPACE_CARDS.map((card) => {
             const Icon = card.icon;
+            const isNavigating = navigatingId === card.id;
+
             return (
               <Link
                 key={card.id}
                 href={card.href}
+                onClick={() => setNavigatingId(card.id)}
                 className={clsx(
                   "group flex w-full max-w-[310px] sm:max-w-[330px] items-center justify-between rounded-2xl px-5 py-3.5 text-white font-bold transition-all duration-200 active:scale-95",
                   card.buttonBg,
-                  card.shadowClass
+                  card.shadowClass,
+                  isNavigating && "ring-2 ring-white/60 brightness-110 shadow-2xl"
                 )}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/20 text-white shadow-sm">
-                    <Icon size={18} />
+                    {isNavigating ? (
+                      <Loader2 size={18} className="animate-spin text-white" />
+                    ) : (
+                      <Icon size={18} />
+                    )}
                   </div>
                   <span className="text-sm sm:text-base font-bold tracking-wide truncate">
-                    {card.title}
+                    {isNavigating ? "กำลังเปิด..." : card.title}
                   </span>
                 </div>
 
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/20 text-white transition-transform duration-200 group-hover:translate-x-1">
-                  <ArrowRight size={15} />
+                  {isNavigating ? (
+                    <Loader2 size={14} className="animate-spin text-white" />
+                  ) : (
+                    <ArrowRight size={15} />
+                  )}
                 </div>
               </Link>
             );

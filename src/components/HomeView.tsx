@@ -54,9 +54,18 @@ import { Skeleton } from "@/components/Skeleton";
 import { recognizeReceiptImage } from "@/lib/receipt/ocr";
 import { parseReceiptText } from "@/lib/receipt/parser";
 import { getSavedPattern, savePattern, getQuickNoteSuggestions } from "@/lib/receipt/patterns";
-import ReceiptBatchModal from "@/components/ReceiptBatchModal";
-import BatchAddModal from "@/components/BatchAddModal";
-import HistoryChartView, { type DailyHistoryItem } from "@/components/HistoryChartView";
+import dynamic from "next/dynamic";
+import { type DailyHistoryItem } from "@/components/HistoryChartView";
+
+const ReceiptBatchModal = dynamic(() => import("@/components/ReceiptBatchModal"), {
+  ssr: false,
+});
+const BatchAddModal = dynamic(() => import("@/components/BatchAddModal"), {
+  ssr: false,
+});
+const HistoryChartView = dynamic(() => import("@/components/HistoryChartView"), {
+  ssr: false,
+});
 import { useWebTheme } from "@/lib/useWebTheme";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import { WORKSPACES } from "./WorkspaceHeader";

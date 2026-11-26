@@ -11,6 +11,7 @@ import {
   ChevronDown,
   Check,
   Layers,
+  Loader2,
 } from "lucide-react";
 import { useBodyScrollLock } from "../lib/useBodyScrollLock";
 
@@ -68,8 +69,13 @@ export default function WorkspaceHeader({
   subtitle,
 }: WorkspaceHeaderProps) {
   const [open, setOpen] = useState(false);
+  const [switchingTo, setSwitchingTo] = useState<WorkspaceType | null>(null);
 
   useBodyScrollLock(open);
+
+  useEffect(() => {
+    setSwitchingTo(null);
+  }, [activeWorkspace]);
 
   useEffect(() => {
     if (!open) return;
@@ -104,6 +110,11 @@ export default function WorkspaceHeader({
           <div className="flex items-center gap-2">
             <Link
               href="/"
+              onClick={() => {
+                if (activeWorkspace !== "landing") {
+                  setSwitchingTo("landing");
+                }
+              }}
               className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300 hover:text-white transition-colors"
               title="กลับหน้าหลัก"
             >
@@ -142,13 +153,17 @@ export default function WorkspaceHeader({
                     <span className="text-[11px]">Hub</span>
                   </>
                 )}
-                <ChevronDown
-                  size={12}
-                  className={clsx(
-                    "text-slate-400 transition-transform duration-200",
-                    open && "rotate-180"
-                  )}
-                />
+                {switchingTo ? (
+                  <Loader2 size={12} className="animate-spin text-slate-200" />
+                ) : (
+                  <ChevronDown
+                    size={12}
+                    className={clsx(
+                      "text-slate-400 transition-transform duration-200",
+                      open && "rotate-180"
+                    )}
+                  />
+                )}
               </button>
 
               {/* Workspace Switcher Popover */}
@@ -167,7 +182,12 @@ export default function WorkspaceHeader({
                     {/* Landing Hub Link */}
                     <Link
                       href="/"
-                      onClick={() => setOpen(false)}
+                      onClick={() => {
+                        if (activeWorkspace !== "landing") {
+                          setSwitchingTo("landing");
+                        }
+                        setOpen(false);
+                      }}
                       className={clsx(
                         "flex items-center justify-between rounded-xl p-2 text-xs font-semibold transition-colors",
                         activeWorkspace === "landing"
@@ -177,24 +197,36 @@ export default function WorkspaceHeader({
                     >
                       <div className="flex items-center gap-2">
                         <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-800 border border-slate-700 text-slate-300">
-                          <LayoutGrid size={14} />
+                          {switchingTo === "landing" ? (
+                            <Loader2 size={14} className="animate-spin text-emerald-400" />
+                          ) : (
+                            <LayoutGrid size={14} />
+                          )}
                         </div>
                         <span>หน้าหลัก (Hub)</span>
                       </div>
-                      {activeWorkspace === "landing" && (
+                      {switchingTo === "landing" ? (
+                        <Loader2 size={14} className="animate-spin text-emerald-400 shrink-0" />
+                      ) : activeWorkspace === "landing" ? (
                         <Check size={14} className="text-emerald-400" />
-                      )}
+                      ) : null}
                     </Link>
 
                     {/* Workspaces */}
                     {WORKSPACES.map((w) => {
                       const isCurrent = w.id === activeWorkspace;
+                      const isTarget = switchingTo === w.id;
                       const Icon = w.icon;
                       return (
                         <Link
                           key={w.id}
                           href={w.href}
-                          onClick={() => setOpen(false)}
+                          onClick={() => {
+                            if (w.id !== activeWorkspace) {
+                              setSwitchingTo(w.id);
+                            }
+                            setOpen(false);
+                          }}
                           className={clsx(
                             "flex items-center justify-between rounded-xl p-2 text-xs font-semibold transition-colors",
                             isCurrent
@@ -209,13 +241,25 @@ export default function WorkspaceHeader({
                                 w.badgeClass
                               )}
                             >
-                              <Icon size={14} className={w.colorClass} />
+                              {isTarget ? (
+                                <Loader2
+                                  size={14}
+                                  className={clsx("animate-spin", w.colorClass)}
+                                />
+                              ) : (
+                                <Icon size={14} className={w.colorClass} />
+                              )}
                             </div>
                             <span className="truncate">{w.title}</span>
                           </div>
-                          {isCurrent && (
+                          {isTarget ? (
+                            <Loader2
+                              size={14}
+                              className={clsx("animate-spin shrink-0 ml-1.5", w.colorClass)}
+                            />
+                          ) : isCurrent ? (
                             <Check size={14} className="text-emerald-400 shrink-0 ml-1.5" />
-                          )}
+                          ) : null}
                         </Link>
                       );
                     })}
