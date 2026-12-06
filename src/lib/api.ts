@@ -89,3 +89,29 @@ export async function requireUserId(): Promise<string | null> {
   // Fallback default user ID for demo / guest access so page loads seamlessly on production
   return "00000000-0000-0000-0000-000000000000";
 }
+
+export function notFound(message = "ไม่พบรายการนี้") {
+  return Response.json({ error: message }, { status: 404 });
+}
+
+/** อ่าน body JSON — body พัง/ว่างคืน undefined ให้ schema ตีกลับเป็น 400 แทนที่จะ throw 500 */
+export async function readJson(req: Request): Promise<unknown> {
+  try {
+    return await req.json();
+  } catch {
+    return undefined;
+  }
+}
+
+/** id จาก path param ต้องเป็นจำนวนเต็มบวก */
+export async function idFromParams(params: Promise<{ id: string }>): Promise<number | null> {
+  const id = Number((await params).id);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/** ข้อความ error ตัวแรกของ zod สำหรับตอบ client */
+export function firstIssue(error: { issues: { message: string }[] }): string {
+  const message = error.issues[0]?.message;
+  // ข้อความ default ของ zod เป็นภาษาอังกฤษ — แสดงข้อความกลางแทน
+  return !message || message.startsWith("Invalid") ? "ข้อมูลไม่ถูกต้อง" : message;
+}

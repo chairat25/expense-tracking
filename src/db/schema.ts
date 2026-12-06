@@ -257,6 +257,53 @@ export const weeklyEnvelopes = pgTable(
   ],
 );
 
+/**
+ * หนี้/ค่างวดประจำเดือน (workspace /debts)
+ * totalAmount = ยอดหนี้ทั้งก้อน ณ วันที่เพิ่ม (null = ไม่มีก้อน เช่น บัตรเครดิต/ค่าน้ำไฟ)
+ * ยอดคงเหลือ = totalAmount - SUM(debt_payments.amount) ไม่เก็บซ้ำ เพื่อให้กดจ่าย/ยกเลิกได้ไม่เพี้ยน
+ */
+export const debts = pgTable(
+  "debts",
+  {
+    id: serial("id").primaryKey(),
+    userId: uuid("user_id").notNull(),
+    name: text("name").notNull(),
+    lender: text("lender").notNull().default(""),
+    category: text("category").notNull().default("installment"), // installment | credit_card | utility | loan
+    monthlyAmount: numeric("monthly_amount", { precision: 12, scale: 2 }).notNull(),
+    totalAmount: numeric("total_amount", { precision: 12, scale: 2 }),
+    dueDay: integer("due_day").notNull().default(1), // 1..31
+    // กดจ่ายแล้วลงรายจ่ายหน้ารายวันให้ด้วยไหม — บัตรเครดิตควรปิด เพราะรายการย่อยลงไปแล้วจะนับซ้ำ
+    recordExpense: boolean("record_expense").notNull().default(true),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("debts_user_idx").on(t.userId)],
+);
+
+/** การจ่ายหนี้ 1 งวด/เดือน — มีแถว = จ่ายแล้วในเดือน ym; txId = รายจ่ายที่ลงในหน้ารายวันให้ด้วย */
+export const debtPayments = pgTable(
+  "debt_payments",
+  {
+    id: serial("id").primaryKey(),
+    userId: uuid("user_id").notNull(),
+    debtId: integer("debt_id").notNull(),
+    ym: text("ym").notNull(), // 'YYYY-MM'
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    paidAt: date("paid_at").notNull(),
+    txId: integer("tx_id"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("debt_payments_debt_ym_uq").on(t.debtId, t.ym),
+    index("debt_payments_user_ym_idx").on(t.userId, t.ym),
+  ],
+);
+
 export const userProfiles = pgTable("user_profiles", {
   userId: uuid("user_id").primaryKey(),
   displayName: text("display_name").notNull().default(""),
@@ -363,6 +410,8 @@ export type MemoTopic = typeof memoTopics.$inferSelect;
 export type MemoEntry = typeof memoEntries.$inferSelect;
 export type SalaryPocket = typeof salaryPockets.$inferSelect;
 export type WeeklyEnvelope = typeof weeklyEnvelopes.$inferSelect;
+export type Debt = typeof debts.$inferSelect;
+export type DebtPayment = typeof debtPayments.$inferSelect;
 export type UserProfile = typeof userProfiles.$inferSelect;
 export type UserFriend = typeof userFriends.$inferSelect;
 export type Friendship = typeof friendships.$inferSelect;

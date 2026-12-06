@@ -1,220 +1,150 @@
 "use client";
 
-import { useState } from "react";
-import clsx from "clsx";
-import {
-  ReceiptText,
-  CreditCard,
-  CalendarClock,
-  AlertCircle,
-  CheckCircle2,
-  Plus,
-  ArrowUpRight,
-  TrendingDown,
-  Clock,
-  Landmark,
-} from "lucide-react";
+import { useCallback, useState } from "react";
+import { Plus, ReceiptText } from "lucide-react";
 import WorkspaceHeader from "./WorkspaceHeader";
-import { formatBaht } from "../lib/shared";
+import MonthSwitcher from "./workspaces/MonthSwitcher";
+import StatCard from "./workspaces/StatCard";
+import ListState from "./workspaces/ListState";
+import DebtRow from "./workspaces/DebtRow";
+import DebtFormSheet from "./workspaces/DebtFormSheet";
+import { FormError } from "./workspaces/FormFields";
+import { useAsyncResource } from "./workspaces/useAsyncResource";
+import { useMutation } from "./workspaces/useMutation";
+import { debtsApi } from "../lib/workspaces/client";
+import type { DebtInput, DebtView } from "../lib/workspaces/debts";
+import { thisMonthKey, todayKey } from "../lib/shared";
 
-interface DebtItem {
-  id: string;
-  name: string;
-  lender: string;
-  monthlyAmount: number;
-  totalRemaining?: number;
-  dueDate: number; // Day of month (e.g. 5, 25)
-  isPaidThisMonth: boolean;
-  category: "installment" | "credit_card" | "utility" | "loan";
-}
+type EditorState = { isOpen: false } | { isOpen: true; debt: DebtView | null };
 
-const INITIAL_DEBTS: DebtItem[] = [
-  {
-    id: "d1",
-    name: "ค่างวดผ่อนรถยนต์",
-    lender: "ธนาคารกสิกรไทย",
-    monthlyAmount: 8500,
-    totalRemaining: 153000,
-    dueDate: 5,
-    isPaidThisMonth: true,
-    category: "installment",
-  },
-  {
-    id: "d2",
-    name: "สินเชื่อคอนโดมิเนียม",
-    lender: "ธนาคารไทยพาณิชย์",
-    monthlyAmount: 14200,
-    totalRemaining: 2450000,
-    dueDate: 25,
-    isPaidThisMonth: false,
-    category: "loan",
-  },
-  {
-    id: "d3",
-    name: "บัตรเครดิตรอบบิล",
-    lender: "KTC",
-    monthlyAmount: 4350,
-    dueDate: 28,
-    isPaidThisMonth: false,
-    category: "credit_card",
-  },
-];
+const CLOSED: EditorState = { isOpen: false };
 
 export default function DebtsWorkspaceView() {
-  const [debts, setDebts] = useState<DebtItem[]>(INITIAL_DEBTS);
+  const [ym, setYm] = useState(thisMonthKey);
+  const [editor, setEditor] = useState<EditorState>(CLOSED);
+  const { data, error, isLoading, reload } = useAsyncResource(ym, debtsApi.list);
+  const mutation = useMutation();
+  const today = todayKey();
 
-  const totalMonthlyDebt = debts.reduce((sum, d) => sum + (d?.monthlyAmount || 0), 0);
-  const paidMonthlyDebt = debts
-    .filter((d) => d?.isPaidThisMonth)
-    .reduce((sum, d) => sum + (d?.monthlyAmount || 0), 0);
-  const pendingMonthlyDebt = totalMonthlyDebt - paidMonthlyDebt;
+  const debts = data?.ym === ym ? data.debts : [];
+  const summary = data?.ym === ym ? data.summary : null;
 
-  const togglePaid = (id: string) => {
-    setDebts((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, isPaidThisMonth: !item.isPaidThisMonth } : item
-      )
+  const { clearError } = mutation;
+  const closeEditor = useCallback(() => {
+    setEditor(CLOSED);
+    clearError();
+  }, [clearError]);
+
+  const runAndReload = async (key: string, action: () => Promise<unknown>) => {
+    const ok = await mutation.run(key, action);
+    if (ok) await reload();
+    return ok;
+  };
+
+  const togglePaid = (debt: DebtView) =>
+    runAndReload(`pay-${debt.id}`, () =>
+      debt.payment ? debtsApi.unmarkPaid(debt.id, ym) : debtsApi.markPaid(debt.id, ym),
     );
+
+  const saveDebt = async (input: DebtInput) => {
+    if (!editor.isOpen) return;
+    const target = editor.debt;
+    const ok = await runAndReload("save", () =>
+      target ? debtsApi.update(target.id, input) : debtsApi.create(input),
+    );
+    if (ok) setEditor(CLOSED);
+  };
+
+  const deleteDebt = async (id: number) => {
+    if (!window.confirm("ลบรายการหนี้นี้? (รายจ่ายที่เคยลงไว้ในหน้ารายวันจะยังอยู่)")) return;
+    const ok = await runAndReload("save", () => debtsApi.remove(id));
+    if (ok) setEditor(CLOSED);
   };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 antialiased selection:bg-rose-500/30">
       <WorkspaceHeader activeWorkspace="debts" />
 
-      <main className="mx-auto max-w-md px-4 py-5 sm:max-w-xl space-y-4">
-        {/* Workspace Title & Badge */}
+      <main className="mx-auto max-w-md space-y-4 px-4 py-5 sm:max-w-xl">
         <div className="flex items-center justify-between">
           <div className="space-y-0.5">
-            <div className="inline-flex items-center gap-1.5 rounded-md bg-rose-500/10 border border-rose-500/30 px-2 py-0.5 text-[11px] font-semibold text-rose-300">
+            <div className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-300">
               <ReceiptText size={12} />
               <span>พื้นที่จัดการหนี้สินรายเดือน</span>
             </div>
             <h1 className="text-xl font-bold text-white">หนี้สินและค่างวด</h1>
           </div>
-
           <button
             type="button"
-            className="flex h-9 items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 px-3 text-xs font-bold text-white shadow-md shadow-rose-600/30 transition-all active:scale-95"
+            onClick={() => setEditor({ isOpen: true, debt: null })}
+            className="flex h-9 items-center gap-1.5 rounded-xl bg-rose-600 px-3 text-xs font-bold text-white shadow-md shadow-rose-600/30 transition-all hover:bg-rose-500 active:scale-95"
           >
             <Plus size={15} />
             <span>เพิ่มรายการ</span>
           </button>
         </div>
 
-        {/* Overview KPI Cards */}
+        <MonthSwitcher ym={ym} onChange={setYm} />
+
         <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-3 space-y-1">
-            <span className="block text-[10px] font-medium text-slate-400">
-              ภาระรวมเดือนนี้
-            </span>
-            <span className="block text-xs sm:text-sm font-bold text-rose-400 truncate">
-              ฿{formatBaht(totalMonthlyDebt)}
-            </span>
-          </div>
-
-          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-3 space-y-1">
-            <span className="block text-[10px] font-medium text-slate-400">
-              ชำระแล้ว
-            </span>
-            <span className="block text-xs sm:text-sm font-bold text-emerald-400 truncate">
-              ฿{formatBaht(paidMonthlyDebt)}
-            </span>
-          </div>
-
-          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-3 space-y-1">
-            <span className="block text-[10px] font-medium text-slate-400">
-              คงเหลือต้องจ่าย
-            </span>
-            <span className="block text-xs sm:text-sm font-bold text-amber-400 truncate">
-              ฿{formatBaht(pendingMonthlyDebt)}
-            </span>
-          </div>
+          <StatCard label="ภาระรวมเดือนนี้" amount={summary?.total ?? 0} toneClass="text-rose-400" />
+          <StatCard label="ชำระแล้ว" amount={summary?.paid ?? 0} toneClass="text-emerald-400" />
+          <StatCard label="คงเหลือต้องจ่าย" amount={summary?.pending ?? 0} toneClass="text-amber-400" />
         </div>
 
-        {/* Debt Obligations List */}
+        {!editor.isOpen && <FormError message={mutation.error} />}
+
         <section className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               รายการรอบบิลและค่างวด ({debts.length})
             </h2>
-            <span className="text-[11px] text-slate-500">แตะเพื่อเปลี่ยนสถานะชำระ</span>
+            <span className="text-[11px] text-slate-500">
+              {summary?.overdueCount ? `เลยกำหนด ${summary.overdueCount} รายการ` : "แตะวงกลมเพื่อบันทึกการจ่าย"}
+            </span>
           </div>
 
-          <div className="divide-y divide-slate-800/80 rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-md">
-            {debts.map((item) => {
-              return (
-                <div
-                  key={item.id}
-                  onClick={() => togglePaid(item.id)}
-                  className="flex items-center justify-between p-3.5 transition-colors hover:bg-slate-800/40 cursor-pointer select-none"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={clsx(
-                        "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-sm",
-                        item.isPaidThisMonth
-                          ? "bg-emerald-950/40 border-emerald-500/30 text-emerald-400"
-                          : "bg-rose-950/40 border-rose-500/30 text-rose-400"
-                      )}
-                    >
-                      {item.isPaidThisMonth ? (
-                        <CheckCircle2 size={18} />
-                      ) : (
-                        <CreditCard size={18} />
-                      )}
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p
-                          className={clsx(
-                            "truncate text-sm font-medium",
-                            item.isPaidThisMonth
-                              ? "text-slate-400 line-through"
-                              : "text-slate-200"
-                          )}
-                        >
-                          {item.name}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                        <span>{item.lender}</span>
-                        <span>•</span>
-                        <span className="flex items-center gap-1 text-amber-300">
-                          <CalendarClock size={11} />
-                          <span>ครบกำหนดวันที่ {item.dueDate}</span>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col items-end shrink-0 ml-3">
-                    <span
-                      className={clsx(
-                        "text-sm font-bold tracking-tight",
-                        item.isPaidThisMonth ? "text-slate-500" : "text-rose-400"
-                      )}
-                    >
-                      ฿{formatBaht(item.monthlyAmount)}
-                    </span>
-                    <span
-                      className={clsx(
-                        "text-[10px] font-semibold mt-0.5",
-                        item.isPaidThisMonth
-                          ? "text-emerald-400"
-                          : "text-amber-400"
-                      )}
-                    >
-                      {item.isPaidThisMonth ? "ชำระแล้ว" : "รอชำระ"}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <ListState
+            isLoading={isLoading}
+            error={error}
+            isEmpty={debts.length === 0}
+            onRetry={reload}
+            empty={
+              <div className="space-y-1">
+                <p className="text-sm text-slate-300">ยังไม่มีรายการหนี้</p>
+                <p className="text-xs text-slate-500">กด “เพิ่มรายการ” เพื่อเริ่มติดตามค่างวดรายเดือน</p>
+              </div>
+            }
+          >
+            <div className="divide-y divide-slate-800/80 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 shadow-md">
+              {debts.map((debt) => (
+                <DebtRow
+                  key={debt.id}
+                  debt={debt}
+                  ym={ym}
+                  today={today}
+                  isBusy={mutation.pendingKey === `pay-${debt.id}`}
+                  onTogglePaid={togglePaid}
+                  onEdit={(d) => setEditor({ isOpen: true, debt: d })}
+                />
+              ))}
+            </div>
+          </ListState>
         </section>
       </main>
+
+      {editor.isOpen && (
+        <DebtFormSheet
+          key={editor.debt?.id ?? "new"}
+          debt={editor.debt}
+          isOpen
+          isSaving={mutation.pendingKey === "save"}
+          error={mutation.error}
+          onClose={closeEditor}
+          onSave={saveDebt}
+          onDelete={deleteDebt}
+        />
+      )}
     </div>
   );
 }

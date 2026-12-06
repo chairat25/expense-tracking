@@ -1,175 +1,211 @@
 "use client";
 
-import { useState } from "react";
-import clsx from "clsx";
-import {
-  Coins,
-  Banknote,
-  PieChart,
-  Plus,
-  ShieldCheck,
-  Wallet,
-  Calendar,
-  Layers,
-  ArrowUpRight,
-} from "lucide-react";
+import { useCallback, useState } from "react";
+import Link from "next/link";
+import { ArrowUpRight, Coins, Copy, Plus } from "lucide-react";
 import WorkspaceHeader from "./WorkspaceHeader";
-import { formatBaht } from "../lib/shared";
+import MonthSwitcher from "./workspaces/MonthSwitcher";
+import StatCard from "./workspaces/StatCard";
+import ListState from "./workspaces/ListState";
+import SalaryCard from "./workspaces/SalaryCard";
+import SalaryFormSheet from "./workspaces/SalaryFormSheet";
+import PocketFormSheet from "./workspaces/PocketFormSheet";
+import PocketRow from "./workspaces/PocketRow";
+import { FormError } from "./workspaces/FormFields";
+import { useAsyncResource } from "./workspaces/useAsyncResource";
+import { useMutation } from "./workspaces/useMutation";
+import { debtsApi, salaryApi, type PocketDraft } from "../lib/workspaces/client";
+import { summarizeSalary, type PocketView, type SalaryUpsert } from "../lib/workspaces/salary";
+import { formatBaht, formatMonthTH, shiftMonth, thisMonthKey } from "../lib/shared";
 
-interface SalaryPocketItem {
-  id: string;
-  name: string;
-  percentage: number;
-  amount: number;
-  colorClass: string;
-  badgeClass: string;
-  icon: typeof Wallet;
+type Editor =
+  | { kind: "none" }
+  | { kind: "salary" }
+  | { kind: "pocket"; pocket: PocketView | null };
+
+const NONE: Editor = { kind: "none" };
+
+/** โหลดเงินเดือน + ภาระหนี้เดือนเดียวกัน — หนี้โหลดไม่ได้ไม่ทำให้หน้าพัง */
+async function loadSalaryWorkspace(ym: string) {
+  const [month, debts] = await Promise.all([
+    salaryApi.get(ym),
+    debtsApi.list(ym).catch(() => null),
+  ]);
+  return { ...month, debtsTotal: debts?.summary.total ?? null };
 }
 
-const INITIAL_SALARY = 45000;
-
-const INITIAL_POCKETS: SalaryPocketItem[] = [
-  {
-    id: "p1",
-    name: "ค่าใช้จ่ายจำเป็นประจำเดือน (Fixed Needs)",
-    percentage: 50,
-    amount: 22500,
-    colorClass: "text-indigo-400",
-    badgeClass: "bg-indigo-500/10 border-indigo-500/30",
-    icon: Wallet,
-  },
-  {
-    id: "p2",
-    name: "ซองงบใช้จ่ายรายสัปดาห์ (Weekly Envelopes)",
-    percentage: 30,
-    amount: 13500,
-    colorClass: "text-emerald-400",
-    badgeClass: "bg-emerald-500/10 border-emerald-500/30",
-    icon: Calendar,
-  },
-  {
-    id: "p3",
-    name: "เงินออมและสำรองฉุกเฉิน (Savings & Buffer)",
-    percentage: 20,
-    amount: 9000,
-    colorClass: "text-amber-400",
-    badgeClass: "bg-amber-500/10 border-amber-500/30",
-    icon: Coins,
-  },
-];
-
 export default function SalaryWorkspaceView() {
-  const [salaryAmount, setSalaryAmount] = useState<number>(INITIAL_SALARY);
-  const [pockets, setPockets] = useState<SalaryPocketItem[]>(INITIAL_POCKETS);
+  const [ym, setYm] = useState(thisMonthKey);
+  const [editor, setEditor] = useState<Editor>(NONE);
+  const { data, error, isLoading, reload } = useAsyncResource(ym, loadSalaryWorkspace);
+  const mutation = useMutation();
 
-  const totalAllocated = pockets.reduce((sum, p) => sum + (p?.amount || 0), 0);
-  const remainingAmount = salaryAmount - totalAllocated;
+  const current = data?.ym === ym ? data : null;
+  const pockets = current?.pockets ?? [];
+  const salaryAmount = current?.salary?.amount ?? 0;
+  const summary = summarizeSalary(salaryAmount, pockets);
+  const prevYm = shiftMonth(ym, -1);
+
+  const { clearError } = mutation;
+  const closeEditor = useCallback(() => {
+    setEditor(NONE);
+    clearError();
+  }, [clearError]);
+
+  const runAndClose = async (key: string, action: () => Promise<unknown>) => {
+    const ok = await mutation.run(key, action);
+    if (!ok) return;
+    setEditor(NONE);
+    await reload();
+  };
+
+  const saveSalary = (input: SalaryUpsert) => runAndClose("save", () => salaryApi.save(input));
+
+  const deleteSalary = () => {
+    if (!window.confirm("ลบเงินเดือนของเดือนนี้? (รายรับที่ลงไว้ในหน้ารายวันจะถูกลบด้วย)")) return;
+    void runAndClose("save", () => salaryApi.remove(ym));
+  };
+
+  const savePocket = (draft: PocketDraft) => {
+    if (editor.kind !== "pocket") return;
+    const target = editor.pocket;
+    void runAndClose("save", () =>
+      target ? salaryApi.updatePocket(target.id, draft) : salaryApi.createPocket(ym, draft),
+    );
+  };
+
+  const deletePocket = (id: number) => {
+    if (!window.confirm("ลบกระเป๋านี้?")) return;
+    void runAndClose("save", () => salaryApi.removePocket(id));
+  };
+
+  const copyFromPrevMonth = () =>
+    runAndClose("copy", () => salaryApi.copyPockets(prevYm, ym));
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 antialiased selection:bg-indigo-500/30">
       <WorkspaceHeader activeWorkspace="salary" />
 
-      <main className="mx-auto max-w-md px-4 py-5 sm:max-w-xl space-y-4">
-        {/* Workspace Title & Badge */}
+      <main className="mx-auto max-w-md space-y-4 px-4 py-5 sm:max-w-xl">
         <div className="flex items-center justify-between">
           <div className="space-y-0.5">
-            <div className="inline-flex items-center gap-1.5 rounded-md bg-indigo-500/10 border border-indigo-500/30 px-2 py-0.5 text-[11px] font-semibold text-indigo-300">
+            <div className="inline-flex items-center gap-1.5 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-300">
               <Coins size={12} />
               <span>พื้นที่จัดการเงินเดือนและการจัดสรร</span>
             </div>
             <h1 className="text-xl font-bold text-white">เงินเดือนและ Pocket</h1>
           </div>
-
           <button
             type="button"
-            className="flex h-9 items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 px-3 text-xs font-bold text-white shadow-md shadow-indigo-600/30 transition-all active:scale-95"
+            onClick={() => setEditor({ kind: "pocket", pocket: null })}
+            className="flex h-9 items-center gap-1.5 rounded-xl bg-indigo-600 px-3 text-xs font-bold text-white shadow-md shadow-indigo-600/30 transition-all hover:bg-indigo-500 active:scale-95"
           >
             <Plus size={15} />
             <span>เพิ่ม Pocket</span>
           </button>
         </div>
 
-        {/* Overview KPI Cards */}
+        <MonthSwitcher ym={ym} onChange={setYm} />
+
+        <SalaryCard
+          ym={ym}
+          salary={current?.salary ?? null}
+          isLoading={isLoading && !current}
+          onEdit={() => setEditor({ kind: "salary" })}
+        />
+
         <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-3 space-y-1">
-            <span className="block text-[10px] font-medium text-slate-400">
-              เงินเดือนรอบนี้
-            </span>
-            <span className="block text-xs sm:text-sm font-bold text-indigo-400 truncate">
-              ฿{formatBaht(salaryAmount)}
-            </span>
-          </div>
-
-          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-3 space-y-1">
-            <span className="block text-[10px] font-medium text-slate-400">
-              จัดสรรลงกระเป๋า
-            </span>
-            <span className="block text-xs sm:text-sm font-bold text-emerald-400 truncate">
-              ฿{formatBaht(totalAllocated)}
-            </span>
-          </div>
-
-          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-3 space-y-1">
-            <span className="block text-[10px] font-medium text-slate-400">
-              คงเหลือยังไม่จัดสรร
-            </span>
-            <span className="block text-xs sm:text-sm font-bold text-slate-300 truncate">
-              ฿{formatBaht(remainingAmount)}
-            </span>
-          </div>
+          <StatCard label="จัดสรรลงกระเป๋า" amount={summary.allocated} toneClass="text-emerald-400" />
+          <StatCard
+            label={summary.isOverAllocated ? "จัดสรรเกิน" : "ยังไม่จัดสรร"}
+            amount={summary.unallocated}
+            toneClass={summary.isOverAllocated ? "text-rose-400" : "text-slate-200"}
+          />
+          <Link href="/debts" className="group block">
+            <div className="space-y-1 rounded-xl border border-slate-800 bg-slate-900/90 p-3 group-hover:border-rose-500/40">
+              <span className="flex items-center gap-0.5 text-[10px] font-medium text-slate-400">
+                ภาระหนี้เดือนนี้
+                <ArrowUpRight size={10} />
+              </span>
+              <span className="block truncate text-xs font-bold text-rose-400 sm:text-sm">
+                {current?.debtsTotal == null ? "—" : `฿${formatBaht(current.debtsTotal)}`}
+              </span>
+            </div>
+          </Link>
         </div>
 
-        {/* Pockets List */}
+        {editor.kind === "none" && <FormError message={mutation.error} />}
+
         <section className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               กระเป๋าและซองงบประมาณ ({pockets.length})
             </h2>
-            <span className="text-[11px] text-slate-500">แผนการแบ่งเงินรายเดือน</span>
+            <span className="text-[11px] text-slate-500">แตะเพื่อแก้ไข</span>
           </div>
 
-          <div className="divide-y divide-slate-800/80 rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-md">
-            {pockets.map((pocket) => {
-              const Icon = pocket.icon;
-              return (
-                <div
-                  key={pocket.id}
-                  className="flex items-center justify-between p-3.5 transition-colors hover:bg-slate-800/40"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={clsx(
-                        "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-sm",
-                        pocket.badgeClass
-                      )}
-                    >
-                      <Icon size={18} className={pocket.colorClass} />
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-slate-200">
-                        {pocket.name}
-                      </p>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                        <span>สัดส่วน {pocket.percentage}% ของเงินเดือน</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col items-end shrink-0 ml-3">
-                    <span className="text-sm font-bold text-white tracking-tight">
-                      ฿{formatBaht(pocket.amount)}
-                    </span>
-                    <span className="text-[10px] font-semibold text-emerald-400 mt-0.5">
-                      พร้อมใช้งาน
-                    </span>
-                  </div>
+          <ListState
+            isLoading={isLoading}
+            error={error}
+            isEmpty={pockets.length === 0}
+            onRetry={reload}
+            empty={
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <p className="text-sm text-slate-300">ยังไม่มีกระเป๋าของ{formatMonthTH(ym)}</p>
+                  <p className="text-xs text-slate-500">สร้างใหม่ หรือคัดลอกแผนจาก{formatMonthTH(prevYm)}</p>
                 </div>
-              );
-            })}
-          </div>
+                <button
+                  type="button"
+                  disabled={mutation.isPending}
+                  onClick={copyFromPrevMonth}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:text-white disabled:opacity-50"
+                >
+                  <Copy size={12} />
+                  คัดลอกจากเดือนก่อน
+                </button>
+              </div>
+            }
+          >
+            <div className="divide-y divide-slate-800/80 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 shadow-md">
+              {pockets.map((pocket) => (
+                <PocketRow
+                  key={pocket.id}
+                  pocket={pocket}
+                  salary={salaryAmount}
+                  onEdit={(p) => setEditor({ kind: "pocket", pocket: p })}
+                />
+              ))}
+            </div>
+          </ListState>
         </section>
       </main>
+
+      {editor.kind === "salary" && (
+        <SalaryFormSheet
+          ym={ym}
+          salary={current?.salary ?? null}
+          defaultSalary={current?.defaultSalary ?? 0}
+          isSaving={mutation.pendingKey === "save"}
+          error={mutation.error}
+          onClose={closeEditor}
+          onSave={saveSalary}
+          onDelete={deleteSalary}
+        />
+      )}
+
+      {editor.kind === "pocket" && (
+        <PocketFormSheet
+          key={editor.pocket?.id ?? "new"}
+          pocket={editor.pocket}
+          unallocated={summary.unallocated}
+          isSaving={mutation.pendingKey === "save"}
+          error={mutation.error}
+          onClose={closeEditor}
+          onSave={savePocket}
+          onDelete={deletePocket}
+        />
+      )}
     </div>
   );
 }
